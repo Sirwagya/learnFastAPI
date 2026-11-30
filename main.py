@@ -1,9 +1,10 @@
-from pydantic import BaseModel
-from datetime import date, datetime, timezone
+import traceback
+from pathlib import Path
+from pydantic import BaseModel, field_validator
+from datetime import  datetime, timezone
 from contextlib import asynccontextmanager
-from typing import Any, Annotated
-from random import randint
-from fastapi import FastAPI, HTTPException, Request, Response, Depends
+from typing import Annotated, Generic, TypeVar
+from fastapi import FastAPI, HTTPException, Depends, Response 
 from dummy_data import get_campaigns
 from sqlmodel import create_engine, SQLModel, Session, Field, select
 
@@ -13,11 +14,24 @@ class Campaign(SQLModel, table = True ) :
     due_date : datetime | None = Field(default = None, index = True)
     created_at : datetime = Field(default_factory= lambda:datetime.now(timezone.utc), nullable=True,index = True)
 
-class campaignsResponse(BaseModel) :
-    campaigns : list[Campaign]
+    @field_validator("due_date", mode="after")
+    @classmethod
+    def assume_utc(cls, value: datetime | None) -> datetime | None :
+        if value is not None and value.utcoffset() is None :
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
+
+T = TypeVar("T")
+class Response(BaseModel, Generic[T]) :
+    data : T
+
+class CampaignCreate(SQLModel) :
+    name : str
+    due_date : datetime | None = None
 
 sqlite_file_name = "database.db"
-sqlite_url = f"sqlite:///{sqlite_file_name}"
+sqlite_url = f"sqlite:///{Path(__file__).parent / sqlite_file_name}"
 
 connect_args = {"check_same_thread": False}
 engine = create_engine(sqlite_url, connect_args= connect_args)
@@ -51,65 +65,59 @@ data = get_campaigns()
 async def root():
     return {"msg" : "This is the GET endpoint"}
 
-@app.get("/campaigns", response_model=campaignsResponse)
+@app.get("/campaigns", response_model=Response[list[Campaign]])
 async def show_campaigns(session: SessionDep) :
     data = session.exec(select(Campaign)).all()
-    return {"campaigns" : data}
+    return {"data" : data}
 
-# @app.get("/campaigns")
-# async def read_campaigns():
-#     return {"data" : data}
-
-@app.get("/campaigns/{id}")
+@app.get("/campaigns/{id}", response_model=Response[Campaign])
 async def get_camp(id: int, session: SessionDep):
     data = session.get(Campaign, id)
     if not data:
         raise HTTPException(status_code=404, detail="Id not found")
-    return {"campaigns" : data}
+    return {"data" : data}
 
-@app.post("/campaigns") 
-async def create_campaign (body: dict[str, Any]) :
+
+@app.post("/campaigns", status_code=201, response_model=Response[Campaign])
+async def create_campaign (body: CampaignCreate, session: SessionDep) :
+    try :
+        campaign = Campaign.model_validate(body)
+        session.add(campaign)
+        session.commit()
+        session.refresh(campaign)
+        return {"data" : campaign}
+    except Exception as exc :
+        traceback.print_exc()
+        raise HTTPException (status_code = 500, detail=  f"Object creation failed: {exc}")
     
 
-    new = Any =  {
-        "id" : randint(11, 1000),
-        "name" : body.get("name"),
-        "due_date": body.get("due_date"),
-        "created_at": body.get("created_at")
-    }
-
-    data.append(new)
-
-    return {"msg" : "campaign added successfully"}
-
-@app.put("/campaigns/{id}")
-async def update_campaign (id : int, body: dict [str, Any]):
-    for index, campaign in enumerate (data) :
-        if campaign.get("id") == id :
-            updated = Any =  {
-                "id" : id,
-                "name" : body.get("name"),
-                "due_date": campaign.get("due_date"),
-                "created_at": campaign.get("created_at")
-            }
-
-            data[index] = updated
-
-            return {"msg" : "data patched successfully"}
-    
-    raise HTTPException(status_code = 404, detail = "Id not found" )
-        
-
-@app.delete("/campaigns/{id}")
-async def update_campaign (id: int):
-    for index, campaign in enumerate (data) :
-        if campaign.get("id") == id :
+@app.put("/campaigns/{id}", response_model=Response[Campaign])
+async def update_campaign (id : int, body: CampaignCreate, session: SessionDep):
+    data = session.get(Campaign, id)
+    if not data :
+        raise HTTPException(status_code = 404, detail = "Id not found")
+    try :
+        campaign = Campaign.model_validate(body)
+        data.name = campaign.name
+        data.due_date = campaign.due_date
+        session.commit()
+        session.refresh(data)
+        return {"data" : data}
+    except Exception as exc :
+        raise HTTPException(status_code = 500, detail = f"Update failed: {exc}")
             
-            data.pop(index)
 
-            return Response(status_code=200, content= "Deleted successfully")
-    
-    raise HTTPException(status_code = 404, detail = "Id not found" )
+@app.delete("/campaigns/{id}", status_code= 200)
+async def update_campaign (id: int, session : SessionDep):
+    data = session.get(Campaign, id)
+    if not data :
+         raise HTTPException(status_code = 404, detail = "Id not found")
+    try:
+        session.delete(data)
+        session.commit()
+        return {"msg" : "Deletion successful"}
+    except Exception as exc:
+        raise HTTPException(status_code = 500, detail = f"Delete failed: {exc}")
     
     
 
