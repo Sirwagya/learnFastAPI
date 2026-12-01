@@ -87,33 +87,91 @@ class paginatedResponse (BaseModel, Generic[T]):
     next : Optional[str]
     prev : Optional[str]
     count : int
+class paginatedResponseCursor (BaseModel, Generic[T]):
+    data : T
+    next : Optional[str]
 
-@app.get("/campaigns", response_model=paginatedResponse[list[Campaign]])
-async def show_campaigns(request: Request, session: SessionDep, page: int = Query(1, ge= 1), page_size : int = Query(ge = 1)) :
+def totalCount (session : SessionDep) :
+    count = session.exec(select(func.count()).select_from(Campaign)).one()
+    return count
+
+
+@app.get("/offset/campaigns", response_model=paginatedResponse[list[Campaign]])
+async def show_campaigns_offset(
+    request: Request,
+    session: SessionDep,
+    page: int = Query(1, ge=1),
+    page_size: int | None = Query(None, ge=1),
+):
+    total = totalCount(session)
+
+    if page_size is None:
+        data = session.exec(select(Campaign).order_by(Campaign.id)).all()
+        return {
+            "count": total,
+            "next": None,
+            "prev": None,
+            "data": data,
+        }
+
     limit = page_size
-    offset = ( page - 1 ) * limit
-    data = session.exec(select(Campaign).order_by(Campaign.id).offset(offset).limit(limit)).all()
+    offset = (page - 1) * limit
+    data = session.exec(
+        select(Campaign).order_by(Campaign.id).offset(offset).limit(limit)
+    ).all()
 
-    base_url = str(request.url).split('?')[0]
+    base_url = str(request.url).split("?")[0]
 
-    total = session.exec(select(func.count()).select_from(Campaign)).one()
-
-    if offset + limit < total : 
-        next_url = f"{base_url}?page={page + 1}&page_size={limit}"
-    else :
-        next_url = None
-    
-    if page > 1 :
-        prev_url = f"{base_url}?page={page - 1}&page_size={limit}"
-    else :
-        prev_url = None
+    next_url = (
+        f"{base_url}?page={page + 1}&page_size={limit}"
+        if offset + limit < total
+        else None
+    )
+    prev_url = (
+        f"{base_url}?page={page - 1}&page_size={limit}"
+        if page > 1
+        else None
+    )
 
     return {
-            "count" : total,
-            "next" : next_url,
-            "prev" : prev_url,
-            "data" : data
-            }
+        "count": total,
+        "next": next_url,
+        "prev": prev_url,
+        "data": data,
+    }
+
+
+@app.get("/cursor/campaigns", response_model=paginatedResponseCursor[list[Campaign]])
+async def show_campaigns_cursor(
+    request: Request,
+    session: SessionDep,
+    cursor: int = Query(0, ge=0),
+    page_size: int | None = Query(None, ge=1),
+):
+    base_query = select(Campaign).order_by(Campaign.id).where(Campaign.id > cursor)
+    base_url = str(request.url).split("?")[0]
+
+    if page_size is None:
+        data = session.exec(base_query).all()
+        return {
+            "next": None,
+            "data": data,
+        }
+
+    rows = session.exec(base_query.limit(page_size + 1)).all()
+    has_next = len(rows) > page_size
+    data = rows[:page_size]
+
+    next_url = (
+        f"{base_url}?cursor={data[-1].id}&page_size={page_size}"
+        if has_next and data
+        else None
+    )
+
+    return {
+        "next": next_url,
+        "data": data,
+    }
 
 @app.get("/campaigns/{id}", response_model=Response[Campaign])
 async def get_camp(id: int, session: SessionDep):
