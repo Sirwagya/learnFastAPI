@@ -1,3 +1,5 @@
+import base64
+import binascii
 from fastapi.params import Query
 import traceback
 from pathlib import Path
@@ -7,6 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Generic, TypeVar, Optional
 from fastapi import FastAPI, HTTPException, Depends, Request
 from sqlmodel import create_engine, SQLModel, Session, Field, select, func, col
+import json
 
 class Campaign(SQLModel, table = True ) :
     id : int | None = Field (default = None , primary_key = True)
@@ -142,17 +145,37 @@ async def show_campaigns_offset(
         "data": data,
     }
 
+def encode_cursor(value) :
+    raw = json.dumps({"id" : value})
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+def decode_cursor(cursor: str) -> int:
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("cursor payload is not a dict")
+        cursor_id = payload.get("id")
+        if isinstance(cursor_id, bool) or not isinstance(cursor_id, int) or cursor_id < 0:
+            raise ValueError("cursor id is not a non-negative int")
+        return cursor_id
+    except (ValueError, binascii.Error, json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Invalid cursor")
 
 @app.get("/cursor/campaigns", response_model=paginatedResponseCursor[list[Campaign]])
 async def show_campaigns_cursor(
     request: Request,
     session: SessionDep,
     # pyrefly: ignore[bad-function-definition]
-    cursor: int = Query(0, ge=0),
+    cursor: Optional[str] = Query(None),
     # pyrefly: ignore[bad-function-definition]
     page_size: int | None = Query(None, ge=1),
 ):
-    base_query = select(Campaign).order_by(col(Campaign.id)).where(col(Campaign.id) > cursor)
+    cursor_id = 0
+
+    if cursor is not None:
+        cursor_id = decode_cursor(cursor)
+    base_query = select(Campaign).order_by(col(Campaign.id)).where(col(Campaign.id) > cursor_id)
     base_url = str(request.url).split("?")[0]
 
     if page_size is None:
@@ -165,9 +188,8 @@ async def show_campaigns_cursor(
     rows = session.exec(base_query.limit(page_size + 1)).all()
     has_next = len(rows) > page_size
     data = rows[:page_size]
-
     next_url = (
-        f"{base_url}?cursor={data[-1].id}&page_size={page_size}"
+        f"{base_url}?cursor={encode_cursor(data[-1].id)}&page_size={page_size}"
         if has_next and data
         else None
     )
