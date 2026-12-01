@@ -1,0 +1,2 @@
+project-includes = ["."]
+python-path = ".venv/bin/python"

@@ -1,12 +1,12 @@
+from fastapi.params import Query
 import traceback
 from pathlib import Path
 from pydantic import BaseModel, field_validator
 from datetime import  datetime, timezone
 from contextlib import asynccontextmanager
-from typing import Annotated, Generic, TypeVar
-from fastapi import FastAPI, HTTPException, Depends, Response 
-from dummy_data import get_campaigns
-from sqlmodel import create_engine, SQLModel, Session, Field, select
+from typing import Annotated, Generic, TypeVar, Optional
+from fastapi import FastAPI, HTTPException, Depends, Request
+from sqlmodel import create_engine, SQLModel, Session, Field, select, func
 
 class Campaign(SQLModel, table = True ) :
     id : int | None = Field (default = None , primary_key = True)
@@ -52,23 +52,68 @@ async def lifespan(app: FastAPI) :
         if not session.exec(select(Campaign)).first() :
             session.add_all([
                 Campaign(name= "Summer Launch", due_date=datetime.now(timezone.utc)),
-                Campaign(name= "Midnight", due_date=datetime.now(timezone.utc))
+                Campaign(name= "Midnight", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Black Friday Push", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Holiday Wishlist", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "New Year Countdown", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Spring Refresh", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "April Fools Flash Sale", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Back to School", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Autumn Bundle", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Anniversary Blowout", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Winter Warmup", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Valentine's Special", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "St. Patrick's Steal", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Easter Eggstravaganza", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Mother's Day Picks", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Father's Day Finds", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Independence Sale", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Halloween Haunt", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Singles' Day Drop", due_date=datetime.now(timezone.utc)),
+                Campaign(name= "Cyber Monday Madness", due_date=datetime.now(timezone.utc))
             ])
             session.commit()
     yield
 
 app = FastAPI(root_path="/api/v1", lifespan=lifespan)
 
-data = get_campaigns()
-
 @app.get("/")
 async def root():
     return {"msg" : "This is the GET endpoint"}
 
-@app.get("/campaigns", response_model=Response[list[Campaign]])
-async def show_campaigns(session: SessionDep) :
-    data = session.exec(select(Campaign)).all()
-    return {"data" : data}
+
+class paginatedResponse (BaseModel, Generic[T]):
+    data : T
+    next : Optional[str]
+    prev : Optional[str]
+    count : int
+
+@app.get("/campaigns", response_model=paginatedResponse[list[Campaign]])
+async def show_campaigns(request: Request, session: SessionDep, page: int = Query(1, ge= 1), page_size : int = Query(ge = 1)) :
+    limit = page_size
+    offset = ( page - 1 ) * limit
+    data = session.exec(select(Campaign).order_by(Campaign.id).offset(offset).limit(limit)).all()
+
+    base_url = str(request.url).split('?')[0]
+
+    total = session.exec(select(func.count()).select_from(Campaign)).one()
+
+    if offset + limit < total : 
+        next_url = f"{base_url}?page={page + 1}&page_size={limit}"
+    else :
+        next_url = None
+    
+    if page > 1 :
+        prev_url = f"{base_url}?page={page - 1}&page_size={limit}"
+    else :
+        prev_url = None
+
+    return {
+            "count" : total,
+            "next" : next_url,
+            "prev" : prev_url,
+            "data" : data
+            }
 
 @app.get("/campaigns/{id}", response_model=Response[Campaign])
 async def get_camp(id: int, session: SessionDep):
@@ -108,7 +153,7 @@ async def update_campaign (id : int, body: CampaignCreate, session: SessionDep):
             
 
 @app.delete("/campaigns/{id}", status_code= 200)
-async def update_campaign (id: int, session : SessionDep):
+async def delete_campaign (id: int, session : SessionDep):
     data = session.get(Campaign, id)
     if not data :
          raise HTTPException(status_code = 404, detail = "Id not found")
@@ -118,15 +163,11 @@ async def update_campaign (id: int, session : SessionDep):
         return {"msg" : "Deletion successful"}
     except Exception as exc:
         raise HTTPException(status_code = 500, detail = f"Delete failed: {exc}")
-    
-    
 
 
 
 
 
-
-# pyrefly: ignore[parse-error]
 """
 Campaigns
 - id
