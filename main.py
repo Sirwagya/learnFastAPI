@@ -6,7 +6,7 @@ from datetime import  datetime, timezone
 from contextlib import asynccontextmanager
 from typing import Annotated, Generic, TypeVar, Optional
 from fastapi import FastAPI, HTTPException, Depends, Request
-from sqlmodel import create_engine, SQLModel, Session, Field, select, func
+from sqlmodel import create_engine, SQLModel, Session, Field, select, func, col
 
 class Campaign(SQLModel, table = True ) :
     id : int | None = Field (default = None , primary_key = True)
@@ -100,13 +100,15 @@ def totalCount (session : SessionDep) :
 async def show_campaigns_offset(
     request: Request,
     session: SessionDep,
+    # pyrefly: ignore[bad-function-definition]
     page: int = Query(1, ge=1),
+    # pyrefly: ignore[bad-function-definition]
     page_size: int | None = Query(None, ge=1),
 ):
     total = totalCount(session)
 
     if page_size is None:
-        data = session.exec(select(Campaign).order_by(Campaign.id)).all()
+        data = session.exec(select(Campaign).order_by(col(Campaign.id))).all()
         return {
             "count": total,
             "next": None,
@@ -117,7 +119,7 @@ async def show_campaigns_offset(
     limit = page_size
     offset = (page - 1) * limit
     data = session.exec(
-        select(Campaign).order_by(Campaign.id).offset(offset).limit(limit)
+        select(Campaign).order_by(col(Campaign.id)).offset(offset).limit(limit)
     ).all()
 
     base_url = str(request.url).split("?")[0]
@@ -145,10 +147,12 @@ async def show_campaigns_offset(
 async def show_campaigns_cursor(
     request: Request,
     session: SessionDep,
+    # pyrefly: ignore[bad-function-definition]
     cursor: int = Query(0, ge=0),
+    # pyrefly: ignore[bad-function-definition]
     page_size: int | None = Query(None, ge=1),
 ):
-    base_query = select(Campaign).order_by(Campaign.id).where(Campaign.id > cursor)
+    base_query = select(Campaign).order_by(col(Campaign.id)).where(col(Campaign.id) > cursor)
     base_url = str(request.url).split("?")[0]
 
     if page_size is None:
