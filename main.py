@@ -221,7 +221,9 @@ async def create_campaign (body: CampaignCreate, session: SessionDep) :
     
 
 @app.put("/campaigns/{id}", response_model=Response[Campaign])
-async def update_campaign (id : int, body: CampaignCreate, session: SessionDep):
+async def update_campaign (id : int,
+                            body: CampaignCreate, 
+                            session: SessionDep):
     data = session.get(Campaign, id)
     if not data :
         raise HTTPException(status_code = 404, detail = "Id not found")
@@ -237,7 +239,10 @@ async def update_campaign (id : int, body: CampaignCreate, session: SessionDep):
             
 
 @app.delete("/campaigns/{id}", status_code= 200)
-async def delete_campaign (id: int, session : SessionDep):
+async def delete_campaign (
+        id: int,
+        session : SessionDep
+        ):
     data = session.get(Campaign, id)
     if not data :
          raise HTTPException(status_code = 404, detail = "Id not found")
