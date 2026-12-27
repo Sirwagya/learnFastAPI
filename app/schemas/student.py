@@ -1,4 +1,3 @@
-from fastapi.openapi.docs import json
 from pydantic import BaseModel, Field, EmailStr, field_validator, computed_field
 
 class student(BaseModel):

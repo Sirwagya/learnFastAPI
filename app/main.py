@@ -1,11 +1,11 @@
-from h11._abnf import status_code
 import json
-# from pathlib import Path
-from app.routes.students import router as students_router
-from fastapi import FastAPI, Path as ApiPath, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
+from app.routes.students import router as students_router
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from app.schemas.student import student as Student
+
+DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "dummy.json"
 
 app = FastAPI(root_path= "/api/v1")
 app.include_router(students_router)
@@ -27,15 +27,14 @@ async def get_item( id: str | None = None, name: str | None = None):
     #     if item == id:
     #         return {"msg": items[item]}
     for item in items.values():
-        if item["Name"] == name:
+        if item["name"] == name:
             return {"msg": item}
 
     raise HTTPException(status_code=404, detail="Item not found")
     
     
 def load_data():
-    file_path = Path(__file__).with_name("dummy.json")
-    with file_path.open("r") as file:
+    with DATA_FILE.open("r") as file:
         return json.load(file)
         
 @app.get("/paginate")
@@ -74,7 +73,7 @@ async def create_student(student: Student):
         data = load_data()
         data[str(student.id)] = student.model_dump(exclude={"grade"})
 
-        with open("dummy.json", "w") as file:
+        with DATA_FILE.open("w") as file:
             json.dump(data, file, indent=4)
         
         return {

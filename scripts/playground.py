@@ -1,6 +1,8 @@
-from app.schemas.student import student as StudentSchema, json
-from app.db.session import db
+from app.schemas.student import student as StudentSchema
+from app.db.session import SessionLocal
 from app.models.student import StudentTable
+
+db = SessionLocal()
 
 
 
