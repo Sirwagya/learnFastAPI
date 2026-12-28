@@ -1,121 +1,82 @@
 # learnFastAPI
 
-A **FastAPI** REST API for managing marketing campaigns, backed by **SQLite** and **SQLModel**, featuring full CRUD operations as well as **offset-based** and **cursor-based** pagination.
+A students CRUD API built while learning FastAPI: FastAPI + SQLAlchemy 2.0 + PostgreSQL, run with Docker Compose.
 
-## Tech Stack
+## Stack
 
-- **Framework:** FastAPI (`root_path="/api/v1"`)
-- **ORM & Validation:** SQLModel + Pydantic v2
-- **Database:** SQLite (`database.db`, auto-created and seeded on startup via FastAPI `lifespan`)
-- **Language:** Python
+- FastAPI
+- SQLAlchemy 2.0 (typed `Mapped` models)
+- Pydantic v2 (validation, `EmailStr`, a computed `grade`)
+- PostgreSQL 16
+- Docker Compose
 
-## Project Structure
+## Layout
 
-- `main.py` — FastAPI application, SQLite/SQLModel database setup, lifespan seeding, cursor encoding/decoding, pagination endpoints, and CRUD routes
-- `requirements.txt` — Python dependencies (`fastapi`, `sqlmodel`, etc.)
-- `database.db` — Local SQLite database generated at runtime
-
-## Implementation Details
-
-### 1. FastAPI & Lifespan Setup
-
-The app initializes the SQLite schema on startup and seeds 20 sample `Campaign` records if the table is empty:
-
-```python
-app = FastAPI(root_path="/api/v1", lifespan=lifespan)
-SessionDep = Annotated[Session, Depends(get_session)]
+```
+app/
+  main.py               app setup, CORS, router mounting
+  db/session.py         engine, session factory, table creation
+  models/student.py     StudentTable, the SQLAlchemy model
+  schemas/student.py    request/response schemas and the grade rule
+  routes/students.py    the CRUD routes
+scripts/
+  json_file_endpoints.py  the first version of the API, a JSON file instead of a database
+  playground.py           scratch queries against the database
+  main_legacy.py          an earlier campaign/pagination app, kept as an archive
+  dummy_data.py           writes data/dummy.json
+data/
+  dummy.json            sample students used by the JSON-file version
 ```
 
-### 2. SQLite & SQLModel Configuration
+## Run it
 
-Uses SQLite via SQLModel's `create_engine` with `check_same_thread=False` and dependency-injected `Session`s:
+Docker Compose is the supported path, because the app needs PostgreSQL and `app/db/session.py` connects at import time.
 
-```python
-sqlite_file_name = "database.db"
-sqlite_url = f"sqlite:///{Path(__file__).parent / sqlite_file_name}"
-engine = create_engine(sqlite_url, connect_args={"check_same_thread": False})
-
-class Campaign(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    name: str = Field(index=True)
-    due_date: datetime | None = Field(default=None, index=True)
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
-        nullable=True,
-        index=True,
-    )
+```bash
+docker compose up --build
 ```
 
-### 3. Offset Pagination (`GET /offset/campaigns`)
+That starts Postgres on host port `15432` and the API on `http://localhost:8000`. Tables are created on startup.
 
-- **Query parameters:** `page` (`int >= 1`, default `1`), `page_size` (`int | None >= 1`, optional; returns all rows if omitted)
-- **Implementation:** Computes total row count with `select(func.count()).select_from(Campaign)`, queries with `.order_by(col(Campaign.id)).offset((page - 1) * limit).limit(limit)`, and builds `next` and `prev` URLs.
-- **Example response:**
+- API docs: http://localhost:8000/docs
+- Database shell from the host: `psql -h localhost -p 15432 -U postgres -d StudentDB`
 
-```json
-{
-  "count": 20,
-  "next": "http://127.0.0.1:8000/api/v1/offset/campaigns?page=2&page_size=5",
-  "prev": null,
-  "data": [
-    {
-      "id": 1,
-      "name": "Summer Launch",
-      "due_date": "2026-12-01T12:00:00Z",
-      "created_at": "2026-12-01T12:00:00Z"
-    }
-  ]
-}
-```
+## Configuration
 
-### 4. Cursor Pagination (`GET /cursor/campaigns`)
+`app/db/session.py` reads one variable, `DATABASE_URL`, and raises `ValueError: DATABASE_URL is not set` if it is missing.
 
-- **Query parameters:** `cursor` (`str | None`, Base64 URL-safe encoded JSON `{"id": <int>}`), `page_size` (`int | None >= 1`, optional; returns all rows if omitted)
-- **Implementation:**
-  - `encode_cursor` / `decode_cursor` serialize and validate the cursor ID (returning `400 Invalid cursor` on malformed or non-integer payloads).
-  - Queries `select(Campaign).order_by(col(Campaign.id)).where(col(Campaign.id) > cursor_id).limit(page_size + 1)` using a `page_size + 1` lookahead to detect whether a next page exists without a `COUNT(*)` query.
-- **Example response:**
+| Where | Value |
+| :--- | :--- |
+| inside Docker Compose | `postgresql://postgres:postgres@db:5432/StudentDB`, set in `docker-compose.yml` |
+| on the host with `uvicorn app.main:app` | `postgresql://postgres:postgres@localhost:15432/StudentDB` |
 
-```json
-{
-  "next": "http://127.0.0.1:8000/api/v1/cursor/campaigns?cursor=eyJpZCI6IDV9&page_size=5",
-  "data": [
-    {
-      "id": 1,
-      "name": "Summer Launch",
-      "due_date": "2026-12-01T12:00:00Z",
-      "created_at": "2026-12-01T12:00:00Z"
-    }
-  ]
-}
-```
+`.env` is git-ignored. `.env.example` shows the shape.
 
-## All API Endpoints
-
-All routes are served under `root_path="/api/v1"`:
+## Endpoints
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/` | Health/welcome message |
-| `GET` | `/offset/campaigns` | List campaigns with offset pagination (`page`, `page_size`) |
-| `GET` | `/cursor/campaigns` | List campaigns with Base64 cursor pagination (`cursor`, `page_size`) |
-| `GET` | `/campaigns/{id}` | Get a single campaign by ID (`404` if not found) |
-| `POST` | `/campaigns` | Create a new campaign (`201 Created`) |
-| `PUT` | `/campaigns/{id}` | Update a campaign's `name` and `due_date` (`404` if not found) |
-| `DELETE` | `/campaigns/{id}` | Delete a campaign by ID (`404` if not found) |
+| `GET` | `/students/` | List all students |
+| `GET` | `/students/{student_id}` | One student, `404` if missing |
+| `POST` | `/students/` | Create a student, `201`, `409` if the id already exists |
+| `PUT` | `/students/{student_id}` | Update the fields you send, `404` if missing |
+| `DELETE` | `/students/{student_id}` | Delete a student, `204`, `404` if missing |
 
-## Setup & Running Locally
+Request body: `id` (int), `name` (letters only, 2+ chars, title-cased), `age` (1-99), `marks` (0-100), `course` (defaults to `Python`), `phone` (unique, and the table makes it not-null, so always send it), `email` (unique, optional, must be a valid address). Responses return the stored columns.
+
+Create one:
 
 ```bash
-# Create and activate a virtual environment
-python3 -m venv .venv
-source .venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run the development server
-fastapi dev main.py
+curl -X POST http://localhost:8000/students/ \
+  -H 'Content-Type: application/json' \
+  -d '{"id": 1, "name": "Sirwagya", "age": 20, "marks": 92, "phone": "916392166167", "email": "sirwagya@example.com"}'
 ```
 
-Once running, interactive Swagger docs are available at `http://127.0.0.1:8000/docs`.
+```json
+{"id":1,"name":"Sirwagya","age":20,"marks":92,"course":"Python","phone":"916392166167","email":"sirwagya@example.com"}
+```
+
+## Notes
+
+- `app/main.py` mounts the router with `root_path="/api/v1"`. Routes are served at the paths in the table above; the prefix only shows up in the URLs the OpenAPI schema advertises.
+- No tests yet.
