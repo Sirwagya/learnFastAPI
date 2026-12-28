@@ -47,8 +47,8 @@ That starts Postgres on host port `15432` and the API on `http://localhost:8000`
 
 | Where | Value |
 | :--- | :--- |
-| inside Docker Compose | `postgresql://postgres:postgres@db:5432/StudentDB`, set in `docker-compose.yml` |
-| on the host with `uvicorn app.main:app` | `postgresql://postgres:postgres@localhost:15432/StudentDB` |
+| inside Docker Compose | `postgresql+psycopg://postgres:postgres@db:5432/StudentDB`, set in `docker-compose.yml` |
+| on the host with `uvicorn app.main:app` | `postgresql+psycopg://postgres:postgres@localhost:15432/StudentDB` |
 
 `.env` is git-ignored. `.env.example` shows the shape.
 
