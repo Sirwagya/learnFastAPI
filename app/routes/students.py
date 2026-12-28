@@ -1,8 +1,7 @@
-from typing import Generator
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from app.db.session import get_db
 
 from app.db.session import SessionLocal
 from app.models.student import StudentTable
@@ -11,13 +10,7 @@ from app.schemas.student import StudentUpdate, student as StudentSchema
 router = APIRouter(prefix="/students", tags=["students"])
 
 
-def get_db() -> Generator[Session, None, None]:
-    """Yield a database session and ensure it is closed after the request."""
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)

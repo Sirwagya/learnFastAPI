@@ -1,7 +1,5 @@
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-class Base(DeclarativeBase):
-    pass
-
+from app.models.base import Base
+from sqlalchemy.orm import Mapped, mapped_column
 class StudentTable(Base):
     __tablename__ = "students"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -11,3 +9,5 @@ class StudentTable(Base):
     course: Mapped[str]
     phone: Mapped[str] = mapped_column(unique=True)
     email: Mapped[str | None] = mapped_column(unique=True)
+
+
